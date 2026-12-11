@@ -3,7 +3,8 @@ from typing import Optional, List, Annotated
 from datetime import date
 from decimal import Decimal
 
-from app.models.tendering_companies import CurrencyEnum, PendingStatusEnum
+from app.models.guarantee_status import GuaranteeStatusEnum
+from app.models.tendering_companies import CurrencyEnum
 
 Decimal12 = Annotated[Decimal, Field(..., max_digits=12, decimal_places=2)]
 OptionalDecimal12 = Optional[Annotated[Decimal, Field(None, max_digits=12, decimal_places=2)]]
@@ -41,6 +42,7 @@ class TenderingCompaniesBase(BaseModel):
     
     # Tender extension dates (array)
     tender_extension_dates: Optional[List[date]] = None
+    tbg_status: GuaranteeStatusEnum = GuaranteeStatusEnum.NOT_ISSUED
 
     # Counter Guarantee Details section
     cg_bank: Optional[str] = None
@@ -94,6 +96,7 @@ class TenderingCompaniesUpdate(BaseModel):
     
     # Tender extension dates
     tender_extension_dates: Optional[List[date]] = None
+    tbg_status: Optional[GuaranteeStatusEnum] = None
 
     # Counter Guarantee Details section
     cg_bank: Optional[str] = None

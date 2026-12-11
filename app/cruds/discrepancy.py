@@ -4,7 +4,7 @@ from app.models.discrepancy import Discrepancy
 from app.schemas.discrepancy import DiscrepancyCreate, DiscrepancyUpdate
 from app.cruds.lot_monitoring import get_lot
 
-def get_discrepancies(db: Session, skip: int = 0, limit: int = 100):
+def get_discrepancies(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(Discrepancy).offset(skip).limit(limit).all()
 
 def get_discrepancy(db: Session, did: int):

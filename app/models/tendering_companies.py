@@ -4,6 +4,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import relationship
 from ..database import Base
+from .guarantee_status import GuaranteeStatusEnum
 import enum
 
 class CurrencyEnum(str, enum.Enum):
@@ -67,6 +68,12 @@ class TenderingCompanies(Base):
     tender_extension_dates    = Column(ARRAY(Date), nullable=True)
     # discount_percent          = Column(Numeric(5,2), nullable=True)
     # pending_status            = Column(Enum(PendingStatusEnum), nullable=False, default=PendingStatusEnum.TO_BE_RELEASED)
+
+    tbg_status                = Column(
+        Enum(GuaranteeStatusEnum, name="guarantee_status_enum"),
+        nullable=False,
+        default=GuaranteeStatusEnum.NOT_ISSUED,
+    )
 
     # Section Counter Guarantee Details
     cg_bank                   = Column(String(100), nullable=True)

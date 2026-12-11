@@ -6,7 +6,7 @@ from app.schemas.company_master import (
     CompanyMasterUpdate,
 )
 
-def get_companies(db: Session, skip: int = 0, limit: int = 100):
+def get_companies(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(CompanyMaster).offset(skip).limit(limit).all()
 
 def get_company(db: Session, company_id: int):

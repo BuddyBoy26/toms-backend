@@ -3,7 +3,7 @@ from app.models.order_event import OrderEvent
 from app.schemas.order_event import OrderEventCreate, OrderEventUpdate
 from app.cruds.order_detail import get_order
 
-def get_order_events(db: Session, skip: int = 0, limit: int = 100):
+def get_order_events(db: Session, skip: int = 0, limit: int | None = None):
     return (
         db.query(OrderEvent)
           .order_by(OrderEvent.date)

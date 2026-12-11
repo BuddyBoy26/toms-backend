@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.models.tender import Tender
 from app.schemas.tender import TenderCreate, TenderUpdate
 
-def get_tenders(db: Session, skip: int = 0, limit: int = 100):
+def get_tenders(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(Tender).offset(skip).limit(limit).all()
 
 def get_tender(db: Session, tender_id: int):

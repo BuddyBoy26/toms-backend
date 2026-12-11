@@ -1,12 +1,27 @@
 from sqlalchemy.orm import Session
 from typing import List
 from app.models.counter_guarantee import CounterGuarantee, GuaranteeTypeEnum
+from app.models.guarantee_status import GuaranteeStatusEnum
 from app.schemas.counter_guarantee import (
     CounterGuaranteeCreate,
     CounterGuaranteeUpdate,
 )
 
-def get_counter_guarantees(db: Session, skip: int = 0, limit: int = 100):
+def save_counter_guarantee(db: Session, obj: CounterGuarantee, changes: dict):
+    for k, v in changes.items():
+        setattr(obj, k, v)
+    obj.cg_no = (obj.cg_no or "").strip() or None
+    if obj.cg_no and obj.cg_no == obj.guarantee_ref_number:
+        db.rollback()
+        raise ValueError("CG number must be different from the TBG / PBG / MPG number")
+    if obj.cg_no and obj.pending_status in (None, GuaranteeStatusEnum.NOT_ISSUED):
+        obj.pending_status = GuaranteeStatusEnum.ISSUED
+    db.add(obj)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+def get_counter_guarantees(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(CounterGuarantee).offset(skip).limit(limit).all()
 
 def get_counter_guarantee(db: Session, cg_id: int):
@@ -17,21 +32,13 @@ def get_counter_guarantee(db: Session, cg_id: int):
     )
 
 def create_counter_guarantee(db: Session, in_cg: CounterGuaranteeCreate):
-    db_obj = CounterGuarantee(**in_cg.dict())
-    db.add(db_obj)
-    db.commit()
-    db.refresh(db_obj)
-    return db_obj
+    return save_counter_guarantee(db, CounterGuarantee(), in_cg.dict())
 
 def update_counter_guarantee(db: Session, cg_id: int, in_cg: CounterGuaranteeUpdate):
     obj = get_counter_guarantee(db, cg_id)
     if not obj:
         return None
-    for field, value in in_cg.dict(exclude_unset=True).items():
-        setattr(obj, field, value)
-    db.commit()
-    db.refresh(obj)
-    return obj
+    return save_counter_guarantee(db, obj, in_cg.dict(exclude_unset=True))
 
 def delete_counter_guarantee(db: Session, cg_id: int):
     obj = get_counter_guarantee(db, cg_id)

@@ -5,9 +5,12 @@ from app.schemas.material_performance_guarantee import (
     MaterialPerformanceGuaranteeUpdate,
 )
 from app.cruds.order_detail import get_order
+from app.utils.guarantee_status import default_currency, refresh_statuses, save_guarantee
 
-def get_material_performance_guarantees(db: Session, skip: int = 0, limit: int = 100):
-    return db.query(MaterialPerformanceGuarantee).offset(skip).limit(limit).all()
+def get_material_performance_guarantees(db: Session, skip: int = 0, limit: int | None = None):
+    rows = db.query(MaterialPerformanceGuarantee).order_by(MaterialPerformanceGuarantee.mpg_id).offset(skip).limit(limit).all()
+    refresh_statuses(db, rows)
+    return rows
 
 def get_material_performance_guarantee(db: Session, mpg_id: int):
     return (
@@ -19,21 +22,15 @@ def get_material_performance_guarantee(db: Session, mpg_id: int):
 def create_material_performance_guarantee(db: Session, in_mpg: MaterialPerformanceGuaranteeCreate):
     if not get_order(db, in_mpg.order_id):
         return None, "order_not_found"
-    db_obj = MaterialPerformanceGuarantee(**in_mpg.dict())
-    db.add(db_obj)
-    db.commit()
-    db.refresh(db_obj)
-    return db_obj, None
+    data = in_mpg.dict()
+    data["mpg_currency"] = data["mpg_currency"] or default_currency(db, in_mpg.order_id)
+    return save_guarantee(db, MaterialPerformanceGuarantee(), data), None
 
 def update_material_performance_guarantee(db: Session, mpg_id: int, in_mpg: MaterialPerformanceGuaranteeUpdate):
     obj = get_material_performance_guarantee(db, mpg_id)
     if not obj:
         return None
-    for field, value in in_mpg.dict(exclude_unset=True).items():
-        setattr(obj, field, value)
-    db.commit()
-    db.refresh(obj)
-    return obj
+    return save_guarantee(db, obj, in_mpg.dict(exclude_unset=True))
 
 def delete_material_performance_guarantee(db: Session, mpg_id: int):
     obj = get_material_performance_guarantee(db, mpg_id)

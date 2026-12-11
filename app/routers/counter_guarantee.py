@@ -30,7 +30,7 @@ def get_ref_numbers(
 @router.get("/", response_model=list[schemas.CounterGuaranteeRead])
 def list_cgs(
     skip: int = 0,
-    limit: int = 50,
+    limit: int | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -46,7 +46,10 @@ def create_cg(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return cruds.create_counter_guarantee(db, cg)
+    try:
+        return cruds.create_counter_guarantee(db, cg)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @router.get("/{cg_id}", response_model=schemas.CounterGuaranteeRead)
 def read_cg(
@@ -69,11 +72,10 @@ def replace_cg(
     existing = cruds.get_counter_guarantee(db, cg_id)
     if not existing:
         raise HTTPException(status_code=404, detail="CounterGuarantee not found")
-    for k, v in cg.dict().items():
-        setattr(existing, k, v)
-    db.commit()
-    db.refresh(existing)
-    return existing
+    try:
+        return cruds.save_counter_guarantee(db, existing, cg.dict(exclude_unset=True))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @router.patch("/{cg_id}", response_model=schemas.CounterGuaranteeRead)
 def update_cg(
@@ -82,7 +84,10 @@ def update_cg(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    obj = cruds.update_counter_guarantee(db, cg_id, cg)
+    try:
+        obj = cruds.update_counter_guarantee(db, cg_id, cg)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not obj:
         raise HTTPException(status_code=404, detail="CounterGuarantee not found")
     return obj

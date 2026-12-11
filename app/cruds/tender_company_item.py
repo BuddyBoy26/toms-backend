@@ -7,14 +7,14 @@ from app.schemas.tender_company_item import (
     TenderCompanyItemUpdate,
 )
 
-def get_tender_company_items(db: Session, skip: int = 0, limit: int = 100):
+def get_tender_company_items(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(TenderCompanyItem).offset(skip).limit(limit).all()
 
 def get_tender_company_items_by_tendering_company(
     db: Session, 
     tendering_companies_id: int,
     skip: int = 0, 
-    limit: int = 100
+    limit: int | None = None
 ):
     """Get all items for a specific tendering company"""
     return (

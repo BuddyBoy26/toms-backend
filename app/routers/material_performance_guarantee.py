@@ -6,6 +6,7 @@ import app.schemas.material_performance_guarantee as schemas
 from ..database import get_db
 from ..routers.auth import get_current_user
 from app.models.user import User
+from app.utils.guarantee_status import refresh_statuses, save_guarantee
 
 router = APIRouter(
     tags=["material-performance-guarantees"]
@@ -14,7 +15,7 @@ router = APIRouter(
 @router.get("/", response_model=list[schemas.MaterialPerformanceGuaranteeRead])
 def list_mpgs(
     skip: int = 0,
-    limit: int = 50,
+    limit: int | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -45,6 +46,7 @@ def read_mpg(
     obj = cruds.get_material_performance_guarantee(db, mpg_id)
     if not obj:
         raise HTTPException(status_code=404, detail="MPG not found")
+    refresh_statuses(db, [obj])
     return obj
 
 @router.put("/{mpg_id}", response_model=schemas.MaterialPerformanceGuaranteeRead)
@@ -57,11 +59,7 @@ def replace_mpg(
     existing = cruds.get_material_performance_guarantee(db, mpg_id)
     if not existing:
         raise HTTPException(status_code=404, detail="MPG not found")
-    for k, v in mpg.dict().items():
-        setattr(existing, k, v)
-    db.commit()
-    db.refresh(existing)
-    return existing
+    return save_guarantee(db, existing, mpg.dict(exclude_unset=True))
 
 @router.patch("/{mpg_id}", response_model=schemas.MaterialPerformanceGuaranteeRead)
 def update_mpg(

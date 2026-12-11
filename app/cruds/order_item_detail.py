@@ -9,7 +9,7 @@ from app.schemas.order_item_detail import (
     OrderItemDetailUpdate,
 )
 
-def get_order_items(db: Session, order_id: int | None = None, skip: int = 0, limit: int = 100):
+def get_order_items(db: Session, order_id: int | None = None, skip: int = 0, limit: int | None = None):
     query = db.query(OrderItemDetail)
 
     if order_id is not None:
