@@ -21,13 +21,13 @@ router = APIRouter(tags=["reminders"])
 
 
 # ─────────────────────────────────────────────
-# Regenerate — full (all 14 rules)
+# Regenerate — full (all 16 rules)
 # ─────────────────────────────────────────────
 
 @router.post(
     "/regenerate",
     response_model=schemas.ReminderRegenerateSummary,
-    summary="Re-evaluate ALL 14 rules (use on first load or manually)",
+    summary="Re-evaluate ALL 16 rules (use on first load or manually)",
 )
 def regen_all(
     db: Session = Depends(get_db),
@@ -44,7 +44,7 @@ def regen_all(
 @router.post(
     "/regenerate/tendering_companies",
     response_model=schemas.ReminderRegenerateSummary,
-    summary="Rule 1 only — after saving tendering company details",
+    summary="Rules 1, 3, 15 — after saving tendering company details",
 )
 def regen_tendering_companies(
     db: Session = Depends(get_db),
@@ -68,7 +68,7 @@ def regen_order_details(
 @router.post(
     "/regenerate/performance_guarantee",
     response_model=schemas.ReminderRegenerateSummary,
-    summary="Rule 3 — after saving a PBG",
+    summary="Rules 2, 3, 5, 15 — after saving a PBG",
 )
 def regen_performance_guarantee(
     db: Session = Depends(get_db),
@@ -80,7 +80,7 @@ def regen_performance_guarantee(
 @router.post(
     "/regenerate/material_performance_guarantee",
     response_model=schemas.ReminderRegenerateSummary,
-    summary="Rules 5, 12 — after saving an MPG",
+    summary="Rules 4, 5, 12, 15 — after saving an MPG",
 )
 def regen_mpg(
     db: Session = Depends(get_db),
@@ -92,7 +92,7 @@ def regen_mpg(
 @router.post(
     "/regenerate/lot_monitoring",
     response_model=schemas.ReminderRegenerateSummary,
-    summary="Rules 6, 10, 13, 14 — after saving lot monitoring",
+    summary="Rules 6, 10, 13, 14, 16 — after saving lot monitoring",
 )
 def regen_lot_monitoring(
     db: Session = Depends(get_db),

@@ -6,7 +6,7 @@ from app.schemas.liquidated_damages import (
 )
 from app.cruds.lot_monitoring import get_lot
 
-def get_liquidated_damages(db: Session, skip: int = 0, limit: int = 100):
+def get_liquidated_damages(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(LiquidatedDamages).offset(skip).limit(limit).all()
 
 def get_liquidated_damage(db: Session, ld_id: int):

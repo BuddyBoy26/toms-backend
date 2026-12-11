@@ -7,7 +7,7 @@ from app.schemas.pre_tender_clarification import (
 )
 from app.cruds.tendering_companies import get_tendering_entry
 
-def get_pre_tender_clarifications(db: Session, skip: int = 0, limit: int = 100):
+def get_pre_tender_clarifications(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(PreTenderClarification).offset(skip).limit(limit).all()
 
 def get_pre_tender_clarification(db: Session, ptc_id: int):

@@ -5,9 +5,12 @@ from app.schemas.performance_guarantee import (
     PerformanceGuaranteeUpdate,
 )
 from app.cruds.order_detail import get_order
+from app.utils.guarantee_status import default_currency, refresh_statuses, save_guarantee
 
-def get_performance_guarantees(db: Session, skip: int = 0, limit: int = 100):
-    return db.query(PerformanceGuarantee).offset(skip).limit(limit).all()
+def get_performance_guarantees(db: Session, skip: int = 0, limit: int | None = None):
+    rows = db.query(PerformanceGuarantee).order_by(PerformanceGuarantee.pg_id).offset(skip).limit(limit).all()
+    refresh_statuses(db, rows)
+    return rows
 
 def get_performance_guarantee(db: Session, pg_id: int):
     return (
@@ -22,11 +25,9 @@ def create_performance_guarantee(
 ):
     if not get_order(db, in_pg.order_id):
         return None, "order_not_found"
-    db_obj = PerformanceGuarantee(**in_pg.dict())
-    db.add(db_obj)
-    db.commit()
-    db.refresh(db_obj)
-    return db_obj, None
+    data = in_pg.dict()
+    data["pg_currency"] = data["pg_currency"] or default_currency(db, in_pg.order_id)
+    return save_guarantee(db, PerformanceGuarantee(), data), None
 
 def update_performance_guarantee(
     db: Session,
@@ -36,11 +37,7 @@ def update_performance_guarantee(
     obj = get_performance_guarantee(db, pg_id)
     if not obj:
         return None
-    for field, value in in_pg.dict(exclude_unset=True).items():
-        setattr(obj, field, value)
-    db.commit()
-    db.refresh(obj)
-    return obj
+    return save_guarantee(db, obj, in_pg.dict(exclude_unset=True))
 
 def delete_performance_guarantee(db: Session, pg_id: int):
     obj = get_performance_guarantee(db, pg_id)

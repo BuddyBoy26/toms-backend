@@ -12,7 +12,7 @@ router = APIRouter(tags=["products"])
 @router.get("/", response_model=list[schemas.ProductMasterRead])
 def list_products(
     skip: int = 0,
-    limit: int = 50,
+    limit: int | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):

@@ -14,7 +14,7 @@ router = APIRouter(tags=["lots"])
 def list_lots(
     order_id: int | None = None,
     skip: int = 0,
-    limit: int = 100,
+    limit: int | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -56,7 +56,7 @@ def replace_lot(
     existing = cruds.get_lot(db, lot_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Lot not found")
-    for k,v in lot.dict().items():
+    for k,v in lot.dict(exclude_unset=True).items():
         setattr(existing, k, v)
     db.commit()
     db.refresh(existing)

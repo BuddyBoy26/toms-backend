@@ -6,6 +6,7 @@ import app.schemas.tendering_companies as schemas
 from ..database import get_db
 from ..routers.auth import get_current_user
 from app.models.user import User
+from app.utils.guarantee_status import refresh_statuses, save_guarantee
 from app.cruds.tender import get_tender
 from app.cruds.company_master import get_company
 
@@ -18,7 +19,7 @@ router = APIRouter(tags=["tendering"])
 )
 def list_tendering(
     skip: int = 0,
-    limit: int = 50,
+    limit: int | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -55,6 +56,7 @@ def read_tendering(
     obj = cruds.get_tendering_entry(db, tc_id)
     if not obj:
         raise HTTPException(status_code=404, detail="Entry not found")
+    refresh_statuses(db, [obj])
     return obj
 
 @router.put(
@@ -71,12 +73,7 @@ def replace_tendering(
     existing = cruds.get_tendering_entry(db, tc_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Entry not found")
-    # full replace
-    for k, v in tc.dict().items():
-        setattr(existing, k, v)
-    db.commit()
-    db.refresh(existing)
-    return existing
+    return save_guarantee(db, existing, tc.dict(exclude_unset=True))
 
 @router.patch(
     "/{tc_id}",

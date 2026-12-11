@@ -2,7 +2,7 @@ from sqlalchemy.orm import Session
 from app.models.event import Event
 from app.schemas.event import EventCreate, EventUpdate
 
-def get_events(db: Session, skip: int = 0, limit: int = 100):
+def get_events(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(Event).order_by(Event.start_dt).offset(skip).limit(limit).all()
 
 def get_event(db: Session, event_id: int):

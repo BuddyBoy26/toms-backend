@@ -13,7 +13,7 @@ router = APIRouter(tags=["tender-items"])
 def list_items(
     tendering_companies_id: int | None = Query(None, description="Filter by tendering company ID"),
     skip: int = 0,
-    limit: int = 50,
+    limit: int | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):

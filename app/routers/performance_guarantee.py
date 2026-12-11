@@ -6,6 +6,7 @@ import app.schemas.performance_guarantee as schemas
 from ..database import get_db
 from ..routers.auth import get_current_user
 from app.models.user import User
+from app.utils.guarantee_status import refresh_statuses, save_guarantee
 
 router = APIRouter(
     tags=["performance-guarantees"]
@@ -17,7 +18,7 @@ router = APIRouter(
 )
 def list_pgs(
     skip: int = 0,
-    limit: int = 50,
+    limit: int | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -50,6 +51,7 @@ def read_pg(
     obj = cruds.get_performance_guarantee(db, pg_id)
     if not obj:
         raise HTTPException(status_code=404, detail="PerformanceGuarantee not found")
+    refresh_statuses(db, [obj])
     return obj
 
 @router.put(
@@ -65,11 +67,7 @@ def replace_pg(
     existing = cruds.get_performance_guarantee(db, pg_id)
     if not existing:
         raise HTTPException(status_code=404, detail="PerformanceGuarantee not found")
-    for k, v in pg.dict().items():
-        setattr(existing, k, v)
-    db.commit()
-    db.refresh(existing)
-    return existing
+    return save_guarantee(db, existing, pg.dict(exclude_unset=True))
 
 @router.patch(
     "/{pg_id}",

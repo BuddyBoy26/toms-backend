@@ -1,14 +1,14 @@
 """
 Reminder Engine
 ===============
-Evaluates the 14 reminder rules from the Order Monitoring Reminders spec
+Evaluates the 16 reminder rules from the Order Monitoring Reminders spec
 and upserts / deletes rows in the `reminders` table.
 
 Call ``regenerate_all(db)`` from the router or from any other router
 after a relevant write operation.
 
-Reminders 1-11  → "immediate":  activation_date = date.today()
-Reminders 12-14 → "date-based": activation_date = a calculated date
+Reminders 1-11  → "immediate":  activation_date = the date of the event that raised it
+Reminders 12-16 → "date-based": activation_date = a calculated date
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ from app.models.delivery_procedure import DeliveryProcedure
 from app.models.tender import Tender
 from app.models.reminder import ReminderTypeEnum
 
+from app.models.guarantee_status import GuaranteeStatusEnum
+from app.utils.guarantee_status import FIELDS, effective_expiry, guarantee_no, refresh_statuses
 from app.cruds.reminder import upsert_reminder, delete_reminders_by_source
 
 
@@ -106,7 +108,7 @@ def _rule_01_tbg_to_be_issued(db: Session, stats: Dict):
             source_id=tc.tendering_companies_id,
             po_number=po,
             description=f"TBG to be issued for {po}",
-            activation_date=date.today(),
+            activation_date=None,
             order_id=oid,
         )
         stats["created"] += 1
@@ -142,7 +144,7 @@ def _rule_02_pbg_to_be_issued(db: Session, stats: Dict):
             source_id=o.order_id,
             po_number=o.po_number,
             description=f"Order Acknowledgement and PBG to be issued for {o.po_number}",
-            activation_date=date.today(),
+            activation_date=o.order_date,
             order_id=o.order_id,
         )
         stats["created"] += 1
@@ -189,7 +191,7 @@ def _rule_03_tbg_to_be_released(db: Session, stats: Dict):
             source_id=pg.pg_id,
             po_number=order.po_number,
             description=f"TBG to be released for {order.po_number}",
-            activation_date=date.today(),
+            activation_date=pg.pg_submitted_date,
             order_id=order.order_id,
         )
         stats["created"] += 1
@@ -227,7 +229,7 @@ def _rule_04_mpg_to_be_issued(db: Session, stats: Dict):
             source_id=o.order_id,
             po_number=o.po_number,
             description=f"MPG to be issued for {o.po_number}",
-            activation_date=date.today(),
+            activation_date=o.actual_last_delivery,
             order_id=o.order_id,
         )
         stats["created"] += 1
@@ -269,7 +271,7 @@ def _rule_05_pbg_to_be_released(db: Session, stats: Dict):
             source_id=mpg.mpg_id,
             po_number=po,
             description=f"PBG to be released for {po}",
-            activation_date=date.today(),
+            activation_date=mpg.mpg_submitted_date,
             order_id=oid,
         )
         stats["created"] += 1
@@ -306,7 +308,7 @@ def _rule_06_get_etd(db: Session, stats: Dict):
             source_id=lot.lot_id,
             po_number=po,
             description=f"Get ETD for {po}",
-            activation_date=date.today(),
+            activation_date=lot.dispatch_clearance_date,
             order_id=oid,
         )
         stats["created"] += 1
@@ -339,7 +341,7 @@ def _rule_07_get_customs_exemption(db: Session, stats: Dict):
             source_id=dp.dp_id,
             po_number=po,
             description=f"Get Customs Exemption, B/L Stamped and Authorization Letter for {po}",
-            activation_date=date.today(),
+            activation_date=dp.receive_shipping_docs_date,
             order_id=oid,
         )
         stats["created"] += 1
@@ -372,7 +374,7 @@ def _rule_08_prepare_asn(db: Session, stats: Dict):
             source_id=dp.dp_id,
             po_number=po,
             description=f"Prepare ASN for {po}",
-            activation_date=date.today(),
+            activation_date=dp.documents_to_agent_date,
             order_id=oid,
         )
         stats["created"] += 1
@@ -405,7 +407,7 @@ def _rule_09_create_delivery_note(db: Session, stats: Dict):
             source_id=dp.dp_id,
             po_number=po,
             description=f"Create Delivery Note and Gate Pass for {po}",
-            activation_date=date.today(),
+            activation_date=dp.delivery_intimation_date,
             order_id=oid,
         )
         stats["created"] += 1
@@ -438,7 +440,7 @@ def _rule_10_payment_application(db: Session, stats: Dict):
             source_id=lot.lot_id,
             po_number=po,
             description=f"Payment Application for {po}",
-            activation_date=date.today(),
+            activation_date=lot.actual_delivery_date,
             order_id=oid,
         )
         stats["created"] += 1
@@ -467,7 +469,7 @@ def _rule_11_prepare_ld_statement(db: Session, stats: Dict):
             source_id=o.order_id,
             po_number=o.po_number,
             description=f"Prepare LD statement for {o.po_number}",
-            activation_date=date.today(),
+            activation_date=o.actual_last_delivery,
             order_id=o.order_id,
         )
         stats["created"] += 1
@@ -506,7 +508,7 @@ def _rule_12_mpg_to_be_released(db: Session, stats: Dict):
             source_id=mpg.mpg_id,
             po_number=po,
             description=f"MPG to be released for {po}",
-            activation_date=mpg.mpg_expiry_date,
+            activation_date=effective_expiry(mpg),
             order_id=oid,
         )
         stats["created"] += 1
@@ -584,6 +586,85 @@ def _rule_14_get_shipping_documents(db: Session, stats: Dict):
     _cleanup(db, ReminderTypeEnum.GET_SHIPPING_DOCUMENTS, "lot_monitoring", seen, stats)
 
 
+def _rule_15_guarantee_expiring(db: Session, stats: Dict, model):
+    """
+    15. "{TBG|PBG|MPG} {no} for {PO} expires on {date}"
+        activation_date = expiry (or latest extension) − 15 days
+        Extending the guarantee moves the date, so the reminder hides and returns for the new expiry.
+    """
+    kind, status_field = FIELDS[model]["type"], FIELDS[model]["status"]
+    reminder_type, table = ReminderTypeEnum[f"{kind}_EXPIRING"], model.__tablename__
+    rows = db.query(model).all()
+    refresh_statuses(db, rows)
+    live = (GuaranteeStatusEnum.ISSUED, GuaranteeStatusEnum.EXTENDED, GuaranteeStatusEnum.EXTENSION_REQUIRED)
+    seen = set()
+    for g in rows:
+        expiry, status = effective_expiry(g), getattr(g, status_field)
+        if not expiry or status not in live:
+            continue
+        if model is TenderingCompanies:
+            source_id = g.tendering_companies_id
+            tender = db.get(Tender, g.tender_id)
+            po, oid = f"Tender {tender.tender_no}", None
+        else:
+            source_id = g.pg_id if model is PerformanceGuarantee else g.mpg_id
+            po, oid = _po_for_order(db, g.order_id)
+        if not po:
+            continue
+        note = " (extension required)" if status == GuaranteeStatusEnum.EXTENSION_REQUIRED else ""
+        seen.add((reminder_type, table, source_id))
+        upsert_reminder(
+            db,
+            reminder_type=reminder_type,
+            source_table=table,
+            source_id=source_id,
+            po_number=po,
+            description=f"{kind} {guarantee_no(g)} for {po} expires on {expiry:%d/%m/%Y}{note}",
+            activation_date=expiry - timedelta(days=15),
+            order_id=oid,
+            reopen=True,
+        )
+        stats["created"] += 1
+
+    _cleanup(db, reminder_type, table, seen, stats)
+
+
+def _rule_16_payment_to_be_received(db: Session, stats: Dict):
+    """
+    16. "Payment to be received for {PO}"
+        activation_date = contractual_payment_date − 15 days, until payment_received_date is entered
+    """
+    lots = (
+        db.query(LotMonitoring)
+        .filter(
+            LotMonitoring.contractual_payment_date.isnot(None),
+            LotMonitoring.payment_received_date.is_(None),
+        )
+        .all()
+    )
+    seen = set()
+    for lot in lots:
+        po, oid = _po_for_order(db, lot.order_id)
+        if not po:
+            continue
+        lot_label = f" (Lot {lot.item_lot_no})" if lot.item_lot_no else ""
+        seen.add((ReminderTypeEnum.PAYMENT_TO_BE_RECEIVED, "lot_monitoring", lot.lot_id))
+        upsert_reminder(
+            db,
+            reminder_type=ReminderTypeEnum.PAYMENT_TO_BE_RECEIVED,
+            source_table="lot_monitoring",
+            source_id=lot.lot_id,
+            po_number=po,
+            description=f"Payment to be received for {po}{lot_label}, due {lot.contractual_payment_date:%d/%m/%Y}",
+            activation_date=lot.contractual_payment_date - timedelta(days=15),
+            order_id=oid,
+            reopen=True,
+        )
+        stats["created"] += 1
+
+    _cleanup(db, ReminderTypeEnum.PAYMENT_TO_BE_RECEIVED, "lot_monitoring", seen, stats)
+
+
 # ─────────────────────────────────────────────
 # Cleanup helper
 # ─────────────────────────────────────────────
@@ -643,9 +724,11 @@ def _finish(db: Session, stats: Dict) -> Dict[str, int]:
 # the relevant rules run — not the whole DB.
 
 def regenerate_for_tendering_companies(db: Session) -> Dict[str, int]:
-    """After saving tendering_companies → rule 1 only."""
+    """After saving tendering_companies → rules 1, 3, 15."""
     stats: Dict[str, int] = {"created": 0, "deleted": 0}
     _rule_01_tbg_to_be_issued(db, stats)
+    _rule_03_tbg_to_be_released(db, stats)
+    _rule_15_guarantee_expiring(db, stats, TenderingCompanies)
     return _finish(db, stats)
 
 
@@ -659,27 +742,33 @@ def regenerate_for_order_details(db: Session) -> Dict[str, int]:
 
 
 def regenerate_for_performance_guarantee(db: Session) -> Dict[str, int]:
-    """After saving performance_guarantees → rule 3."""
+    """After saving performance_guarantees → rules 2, 3, 5, 15."""
     stats: Dict[str, int] = {"created": 0, "deleted": 0}
+    _rule_02_pbg_to_be_issued(db, stats)
     _rule_03_tbg_to_be_released(db, stats)
+    _rule_05_pbg_to_be_released(db, stats)
+    _rule_15_guarantee_expiring(db, stats, PerformanceGuarantee)
     return _finish(db, stats)
 
 
 def regenerate_for_material_performance_guarantee(db: Session) -> Dict[str, int]:
-    """After saving material_performance_guarantees → rules 5, 12."""
+    """After saving material_performance_guarantees → rules 4, 5, 12, 15."""
     stats: Dict[str, int] = {"created": 0, "deleted": 0}
+    _rule_04_mpg_to_be_issued(db, stats)
     _rule_05_pbg_to_be_released(db, stats)
     _rule_12_mpg_to_be_released(db, stats)
+    _rule_15_guarantee_expiring(db, stats, MaterialPerformanceGuarantee)
     return _finish(db, stats)
 
 
 def regenerate_for_lot_monitoring(db: Session) -> Dict[str, int]:
-    """After saving lot_monitoring → rules 6, 10, 13, 14."""
+    """After saving lot_monitoring → rules 6, 10, 13, 14, 16."""
     stats: Dict[str, int] = {"created": 0, "deleted": 0}
     _rule_06_get_etd(db, stats)
     _rule_10_payment_application(db, stats)
     _rule_13_inspection_application(db, stats)
     _rule_14_get_shipping_documents(db, stats)
+    _rule_16_payment_to_be_received(db, stats)
     return _finish(db, stats)
 
 
@@ -693,7 +782,7 @@ def regenerate_for_delivery_procedure(db: Session) -> Dict[str, int]:
 
 
 # ─────────────────────────────────────────────
-# Full regenerate (all 14 rules — use sparingly)
+# Full regenerate (all 16 rules — use sparingly)
 # ─────────────────────────────────────────────
 
 def regenerate_all(db: Session) -> Dict[str, int]:
@@ -718,5 +807,8 @@ def regenerate_all(db: Session) -> Dict[str, int]:
     _rule_12_mpg_to_be_released(db, stats)
     _rule_13_inspection_application(db, stats)
     _rule_14_get_shipping_documents(db, stats)
+    for model in (TenderingCompanies, PerformanceGuarantee, MaterialPerformanceGuarantee):
+        _rule_15_guarantee_expiring(db, stats, model)
+    _rule_16_payment_to_be_received(db, stats)
 
     return _finish(db, stats)

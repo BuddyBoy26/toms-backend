@@ -2,7 +2,7 @@ from sqlalchemy.orm import Session
 from app.models.order_detail import OrderDetail
 from app.schemas.order_detail import OrderDetailCreate, OrderDetailUpdate
 
-def get_orders(db: Session, skip: int = 0, limit: int = 100):
+def get_orders(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(OrderDetail).offset(skip).limit(limit).all()
 
 def get_order(db: Session, order_id: int):

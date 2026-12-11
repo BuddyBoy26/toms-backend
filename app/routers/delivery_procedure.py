@@ -16,7 +16,7 @@ router = APIRouter(tags=["delivery-procedures"])
 )
 def list_dps(
     skip: int = 0,
-    limit: int = 100,
+    limit: int | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):

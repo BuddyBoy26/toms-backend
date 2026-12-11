@@ -5,7 +5,7 @@ from app.schemas.product_master import (
     ProductMasterUpdate,
 )
 
-def get_products(db: Session, skip: int = 0, limit: int = 100):
+def get_products(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(ProductMaster).offset(skip).limit(limit).all()
 
 def get_product(db: Session, product_id: int):

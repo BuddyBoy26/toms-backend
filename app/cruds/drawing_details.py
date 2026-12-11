@@ -26,7 +26,7 @@ def get_drawing_details(db: Session, dd_id: int) -> DrawingDetails | None:
     return db.query(DrawingDetails).filter(DrawingDetails.id == dd_id).first()
 
 def list_drawing_details(
-    db: Session, skip: int = 0, limit: int = 100
+    db: Session, skip: int = 0, limit: int | None = None
 ) -> list[DrawingDetails]:
     return db.query(DrawingDetails).offset(skip).limit(limit).all()
 

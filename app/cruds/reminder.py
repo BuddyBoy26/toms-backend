@@ -15,7 +15,7 @@ def get_reminders(db: Session, skip: int = 0, limit: int = 200) -> List[Reminder
     """Return all reminders ordered by activation_date ascending."""
     return (
         db.query(Reminder)
-        .order_by(Reminder.activation_date.asc())
+        .order_by(Reminder.activation_date.asc(), Reminder.reminder_id.asc())
         .offset(skip)
         .limit(limit)
         .all()
@@ -36,7 +36,7 @@ def get_active_reminders(db: Session) -> List[Reminder]:
             Reminder.activation_date <= today,
             Reminder.is_dismissed == False,
         )
-        .order_by(Reminder.activation_date.asc())
+        .order_by(Reminder.activation_date.asc(), Reminder.reminder_id.asc())
         .all()
     )
 
@@ -84,9 +84,14 @@ def upsert_reminder(
     source_id: int,
     po_number: str,
     description: str,
-    activation_date: date,
+    activation_date: Optional[date],
     order_id: Optional[int] = None,
+    reopen: bool = False,
 ) -> Reminder:
+    """
+    activation_date=None keeps the date the reminder first appeared.
+    reopen=True un-dismisses it when its date moves (e.g. a guarantee was extended).
+    """
     existing = (
         db.query(Reminder)
         .filter(
@@ -101,7 +106,10 @@ def upsert_reminder(
         if existing:
             existing.po_number = po_number
             existing.description = description
-            existing.activation_date = activation_date
+            if activation_date:
+                if reopen and existing.activation_date != activation_date:
+                    existing.is_dismissed = False
+                existing.activation_date = activation_date
             existing.order_id = order_id
             db.commit()
             db.refresh(existing)
@@ -112,7 +120,7 @@ def upsert_reminder(
             order_id=order_id,
             po_number=po_number,
             description=description,
-            activation_date=activation_date,
+            activation_date=activation_date or date.today(),
             source_table=source_table,
             source_id=source_id,
         )

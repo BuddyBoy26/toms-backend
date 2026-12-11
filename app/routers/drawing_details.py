@@ -28,7 +28,7 @@ def create_dd(
 )
 def read_all_dd(
     skip: int = 0,
-    limit: int = 100,
+    limit: int | None = None,
     db: Session = Depends(get_db),
 ):
     return cruds.list_drawing_details(db=db, skip=skip, limit=limit)

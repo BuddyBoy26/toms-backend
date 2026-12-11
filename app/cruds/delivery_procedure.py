@@ -7,7 +7,7 @@ from app.schemas.delivery_procedure import (
 from app.cruds.lot_monitoring import get_lot
 from app.cruds.order_item_detail import get_order_item
 
-def get_delivery_procedures(db: Session, skip: int = 0, limit: int = 100):
+def get_delivery_procedures(db: Session, skip: int = 0, limit: int | None = None):
     return db.query(DeliveryProcedure).offset(skip).limit(limit).all()
 
 def get_delivery_procedure(db: Session, dp_id: int):
