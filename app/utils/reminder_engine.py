@@ -24,6 +24,7 @@ from app.models.material_performance_guarantee import MaterialPerformanceGuarant
 from app.models.tendering_companies import TenderingCompanies
 from app.models.lot_monitoring import LotMonitoring
 from app.models.delivery_procedure import DeliveryProcedure
+from app.models.order_item_detail import OrderItemDetail
 from app.models.tender import Tender
 from app.models.reminder import ReminderTypeEnum
 
@@ -58,6 +59,23 @@ def _po_for_dp(db: Session, dp_id: int) -> Tuple[Optional[str], Optional[int]]:
     if dp:
         return _po_for_lot(db, dp.lot_id)
     return None, None
+
+
+def _lot_label(db: Session, lot: Optional[LotMonitoring]) -> str:
+    """ " (Lot 2)", or " (Item 5, Lot 2)" when the PO has more than one item, so each reminder can be traced."""
+    if not lot:
+        return ""
+    parts = []
+    item = db.get(OrderItemDetail, lot.order_item_detail_id)
+    items_on_po = db.query(OrderItemDetail).filter(OrderItemDetail.order_id == lot.order_id).count()
+    if item and item.item_no_dewa and items_on_po > 1:
+        parts.append(f"Item {item.item_no_dewa}")
+    parts.append(f"Lot {lot.item_lot_no}" if lot.item_lot_no else "Lot without number")
+    return f" ({', '.join(parts)})"
+
+
+def _dp_label(db: Session, dp: DeliveryProcedure) -> str:
+    return _lot_label(db, db.get(LotMonitoring, dp.lot_id))
 
 
 def _po_for_tender(db: Session, tender_id: int) -> Tuple[str, Optional[int]]:
@@ -307,7 +325,7 @@ def _rule_06_get_etd(db: Session, stats: Dict):
             source_table="lot_monitoring",
             source_id=lot.lot_id,
             po_number=po,
-            description=f"Get ETD for {po}",
+            description=f"Get ETD for {po}{_lot_label(db, lot)}",
             activation_date=lot.dispatch_clearance_date,
             order_id=oid,
         )
@@ -316,37 +334,43 @@ def _rule_06_get_etd(db: Session, stats: Dict):
     _cleanup(db, ReminderTypeEnum.GET_ETD, "lot_monitoring", seen, stats)
 
 
+SHIPPING_DOC_STEPS = [
+    (ReminderTypeEnum.GET_CUSTOMS_EXEMPTION, "Get Customs Exemption", "cd_exemption_recieved_date"),
+    (ReminderTypeEnum.GET_BL_STAMPED, "Get B/L Stamped", "bl_stamped_date"),
+    (ReminderTypeEnum.GET_AUTHORIZATION_LETTER, "Get Authorization Letter", "authorization_letter_date"),
+]
+
+
 def _rule_07_get_customs_exemption(db: Session, stats: Dict):
     """
-    7. "Get Customs Exemption, B/L Stamped and Authorization Letter for {PO}"
+    7. Three reminders, one per document:
+       "Get Customs Exemption / Get B/L Stamped / Get Authorization Letter for {PO} (Lot n)"
        Trigger: document_status >= 1 (Partial or All received) in delivery_procedures
+       activation_date = receive_shipping_docs_date
+       Each one clears when its own date is entered (exemption received, B/L stamped, letter received).
     """
-    dps = (
-        db.query(DeliveryProcedure)
-        .filter(DeliveryProcedure.document_status >= 1)
-        .all()
-    )
-    seen = set()
-    for dp in dps:
-        po, oid = _po_for_dp(db, dp.dp_id)
-        if not po:
-            continue
-
-        key = (ReminderTypeEnum.GET_CUSTOMS_EXEMPTION, "delivery_procedures", dp.dp_id)
-        seen.add(key)
-        upsert_reminder(
-            db,
-            reminder_type=ReminderTypeEnum.GET_CUSTOMS_EXEMPTION,
-            source_table="delivery_procedures",
-            source_id=dp.dp_id,
-            po_number=po,
-            description=f"Get Customs Exemption, B/L Stamped and Authorization Letter for {po}",
-            activation_date=dp.receive_shipping_docs_date,
-            order_id=oid,
-        )
-        stats["created"] += 1
-
-    _cleanup(db, ReminderTypeEnum.GET_CUSTOMS_EXEMPTION, "delivery_procedures", seen, stats)
+    dps = db.query(DeliveryProcedure).filter(DeliveryProcedure.document_status >= 1).all()
+    for reminder_type, action, done_field in SHIPPING_DOC_STEPS:
+        seen = set()
+        for dp in dps:
+            if getattr(dp, done_field):
+                continue
+            po, oid = _po_for_dp(db, dp.dp_id)
+            if not po:
+                continue
+            seen.add((reminder_type, "delivery_procedures", dp.dp_id))
+            upsert_reminder(
+                db,
+                reminder_type=reminder_type,
+                source_table="delivery_procedures",
+                source_id=dp.dp_id,
+                po_number=po,
+                description=f"{action} for {po}{_dp_label(db, dp)}",
+                activation_date=dp.receive_shipping_docs_date,
+                order_id=oid,
+            )
+            stats["created"] += 1
+        _cleanup(db, reminder_type, "delivery_procedures", seen, stats)
 
 
 def _rule_08_prepare_asn(db: Session, stats: Dict):
@@ -373,7 +397,7 @@ def _rule_08_prepare_asn(db: Session, stats: Dict):
             source_table="delivery_procedures",
             source_id=dp.dp_id,
             po_number=po,
-            description=f"Prepare ASN for {po}",
+            description=f"Prepare ASN for {po}{_dp_label(db, dp)}",
             activation_date=dp.documents_to_agent_date,
             order_id=oid,
         )
@@ -406,7 +430,7 @@ def _rule_09_create_delivery_note(db: Session, stats: Dict):
             source_table="delivery_procedures",
             source_id=dp.dp_id,
             po_number=po,
-            description=f"Create Delivery Note and Gate Pass for {po}",
+            description=f"Create Delivery Note and Gate Pass for {po}{_dp_label(db, dp)}",
             activation_date=dp.delivery_intimation_date,
             order_id=oid,
         )
@@ -439,7 +463,7 @@ def _rule_10_payment_application(db: Session, stats: Dict):
             source_table="lot_monitoring",
             source_id=lot.lot_id,
             po_number=po,
-            description=f"Payment Application for {po}",
+            description=f"Payment Application for {po}{_lot_label(db, lot)}",
             activation_date=lot.actual_delivery_date,
             order_id=oid,
         )
@@ -543,7 +567,7 @@ def _rule_13_inspection_application(db: Session, stats: Dict):
             source_table="lot_monitoring",
             source_id=lot.lot_id,
             po_number=po,
-            description=f"Inspection Application due for Consignment for {po}",
+            description=f"Inspection Application due for Consignment for {po}{_lot_label(db, lot)}",
             activation_date=activation,
             order_id=oid,
         )
@@ -577,7 +601,7 @@ def _rule_14_get_shipping_documents(db: Session, stats: Dict):
             source_table="lot_monitoring",
             source_id=lot.lot_id,
             po_number=po,
-            description=f"Get Shipping Documents for {po}",
+            description=f"Get Shipping Documents for {po}{_lot_label(db, lot)}",
             activation_date=lot.etd_date,
             order_id=oid,
         )
@@ -647,7 +671,7 @@ def _rule_16_payment_to_be_received(db: Session, stats: Dict):
         po, oid = _po_for_order(db, lot.order_id)
         if not po:
             continue
-        lot_label = f" (Lot {lot.item_lot_no})" if lot.item_lot_no else ""
+        lot_label = _lot_label(db, lot)
         seen.add((ReminderTypeEnum.PAYMENT_TO_BE_RECEIVED, "lot_monitoring", lot.lot_id))
         upsert_reminder(
             db,
